@@ -127,14 +127,21 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         for k, v in auth.to_dict().items():
             ui.kv(k, v)
+        from .consent import load_target_grants
+        for g in load_target_grants():
+            ui.kv(f"network {g.get('ssid') or '(hidden)'}",
+                  f"{g.get('bssid')} owner={g.get('owner')} at {g.get('timestamp_utc')}")
         return 0
 
     if args.revoke_authorization:
-        from .consent import AUTH_FILE
+        from .consent import AUTH_FILE, revoke_target_grants
+        removed = revoke_target_grants()
         if AUTH_FILE.exists():
             AUTH_FILE.unlink()
             ui.ok("authorization revoked")
-        else:
+        if removed:
+            ui.ok(f"removed {removed} confirmed network(s)")
+        if not AUTH_FILE.exists() and not removed:
             ui.warn("nothing to revoke")
         return 0
 

@@ -323,6 +323,12 @@ class Session:
 
         if self.target is None:
             self._fail("no target selected")
+        if not self.cfg.dry_run:
+            from .consent import confirm_target
+            grant = confirm_target(self.target.bssid, self.target.essid,
+                                   self.auth.operator, interactive=self.cfg.interactive)
+            self.auth.network_owner = grant.get("owner", "")
+            self.auth.target_ssid = self.target.essid or None
         if self.cfg.channel:
             self.target.channel = self.cfg.channel
         ui.ok(f"target: {ui.bold(self.target.essid or '(hidden)')} "

@@ -315,3 +315,14 @@ If `aircrack-ng` exits without `KEY FOUND` and without the dictionary-exhausted
 message, the audit is reported as **not completed**, never as "password not in
 wordlist". The raw output is saved as `aircrack.log` beside the capture file.
 Hashcat/hcxtools is recommended for the faster path: `sudo pacman -S --needed hashcat hcxtools`.
+
+### Ownership is confirmed per network
+
+The terms are accepted once per machine. Before any capture, deauth or
+password test, the chosen network is shown and you are asked whether it is
+yours (or you have the owner's written permission), who the owner is, and to
+type the network's name to confirm. The answer is stored per BSSID in
+`~/.local/share/wifi-hacker/authorized_targets.json`, so a network already
+confirmed on this machine is not asked again, while a different network always
+is. `--show-authorization` lists confirmed networks; `--revoke-authorization`
+removes them. Non-interactive (`-y`) runs refuse networks not yet confirmed.
