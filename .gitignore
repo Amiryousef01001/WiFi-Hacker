@@ -1,0 +1,22 @@
+# Ignore generated audit output and local state
+wifi-hacker-runs/
+*.cap
+*.pcap
+*.hc22000
+*.potfile
+wifi-hacker-wordlist.txt
+authorization.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/

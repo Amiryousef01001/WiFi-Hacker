@@ -1,0 +1,3 @@
+# Python-side dependencies. System tools (aircrack-ng, iw, hashcat, hcxtools)
+# are installed by `python -m wifi_hacker --install-deps`.
+scapy>=2.5

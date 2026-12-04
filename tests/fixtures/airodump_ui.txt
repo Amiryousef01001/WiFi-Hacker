@@ -1,0 +1,10 @@
+ CH  6 ][ Elapsed: 8 s ][ 2026-12-04 10:00 ][ WPA handshake: AA:BB:CC:11:22:33
+
+ BSSID              PWR  Beacons    #Data, #/s  CH   MB   ENC CIPHER  AUTH ESSID
+
+ AA:BB:CC:11:22:33  -42      142       10    1   6   54   WPA2 CCMP   PSK  HomeNet
+ AA:BB:CC:44:55:66  -71       55        0    0  11  130   WPA2 CCMP   SAE  Office-5G
+
+ BSSID              STATION            PWR   Rate    Lost    Frames  Notes  Probes
+
+ AA:BB:CC:11:22:33  1C:2A:B0:00:00:01  -48    0-1      0       24

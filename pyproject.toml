@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wifi-hacker"
+version = "1.0.0"
+description = "Authorized WPA2 Wi-Fi security auditing for coursework (recon, handshake capture, offline password audit, report)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "WiFi-Hacker contributors" }]
+keywords = ["wifi", "wpa2", "aircrack-ng", "security", "audit", "education"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Education",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
+dependencies = ["scapy>=2.5"]
+
+[project.optional-dependencies]
+pretty = ["rich>=13"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+wifi-hacker = "wifi_hacker.__main__:main"
+
+[tool.setuptools]
+packages = ["wifi_hacker"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

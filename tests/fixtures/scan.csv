@@ -1,0 +1,12 @@
+BSSID, First time seen, Last time seen, channel, Speed, Privacy, Cipher, Authentication, Power, # beacons, # IV, LAN IP, ID-length, ESSID, Key
+
+AA:BB:CC:11:22:33, 2026-12-04 10:00:00, 2026-12-04 10:00:25,  6,  54, WPA2, CCMP, PSK, -42,      142,        0,   0. 0. 0. 0,   9, HomeNet, 
+AA:BB:CC:44:55:66, 2026-12-04 10:00:05, 2026-12-04 10:00:25, 11, 130, WPA2 WPA3, CCMP, SAE, -71,       55,        0,   0. 0. 0. 0,   0, , 
+DE:AD:BE:EF:00:01, 2026-12-04 10:00:02, 2026-12-04 10:00:25,  1,  54, OPN, , , -80,       12,        0,   0. 0. 0. 0,   6, CafeWiFi, 
+F0:11:22:33:44:55, 2026-12-04 10:00:03, 2026-12-04 10:00:25,  3,  54, WEP, WEP, , -66,      200,       18,   0. 0. 0. 0,   8, OldRouter, 
+
+Station MAC, First time seen, Last time seen, Power, # packets, BSSID, Probed ESSIDs
+
+1C:2A:B0:00:00:01, 2026-12-04 10:00:10, 2026-12-04 10:00:25, -48,       24, AA:BB:CC:11:22:33, HomeNet
+1C:2A:B0:00:00:02, 2026-12-04 10:00:12, 2026-12-04 10:00:25, -63,       31, AA:BB:CC:11:22:33, 
+FF:FF:FF:FF:FF:FF, 2026-12-04 10:00:01, 2026-12-04 10:00:25, -30, 999, (not associated) , probe1, probe2
