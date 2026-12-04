@@ -33,7 +33,8 @@
 | `interface.py` | list cards, `iw dev … set monitor control` with `airmon-ng` fallback, `check kill`, restore managed mode | fake-`iw` harness |
 | `inspect_handshake.py` | airodump-ng `.csv` and live-UI parsers, handshake header, aireplay counts, aircrack output | `tests/test_parsers.py` |
 | `pcap.py` | EAPOL-Key message decoding (pure bytes), scapy *and* built-in pcap reader, PMKID detection, hc22000 conversion | `tests/test_pcap.py` |
-| `wordlist.py` | resolve rockyou / `--wordlist` / generate SSID-targeted list | `tests/test_wordlist.py` |
+| `adapters.py` | interface inventory, driver verdict table (29 drivers), `iw phy` capability probe, optional monitor-mode round-trip | `tests/test_adapters.py` |
+| `wordlist.py` | step-1 prompt + validation, rockyou discovery, SSID-targeted generator | `tests/test_wordlist.py`, `tests/test_wordlist_input.py` |
 | `audit.py` | aircrack-ng (default) or hashcat mode 22000, result parsing | manual + fake binaries |
 | `strength.py` | entropy estimate, pattern findings, score 0–4, hardening recommendations | `tests/test_strength.py` |
 | `report.py` | Markdown + JSON + HTML, 10 sections, timeline | `tests/test_report.py` |
@@ -54,6 +55,17 @@
   they actually exist, and never more than `--deauth-count` frames each.
 * **Everything is restored.** A `finally` block terminates child processes and
   puts the interface back into managed mode.
+
+## Phase order
+
+```
+wordlist → adapters/capability → monitor mode → recon → target → clients
+        → deauth+handshake → offline audit → report
+```
+
+The wordlist is settled first because it decides the *session* parameters, not
+the radio; the adapter check comes before monitor mode so an incapable card is
+rejected before anything is changed on the system.
 
 ## Data flow of the audit phase
 

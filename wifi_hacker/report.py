@@ -58,6 +58,10 @@ def write_json(report: Report, out_dir: str) -> str:
     return path
 
 
+def _cap(value) -> str:
+    return "✔" if value else ("✖" if value is False else "?")
+
+
 def _fmt_ts(seconds: float) -> str:
     return f"+{seconds:6.1f}s"
 
@@ -107,6 +111,25 @@ def render_markdown(report: Report) -> str:
     a(f"| Cipher | {target.get('cipher', '—')} |")
     a(f"| Interface used | `{net.get('interface', '—')}` |")
     a(f"| Driver | `{net.get('driver', '—')}` |")
+    adapter = net.get("adapter") or {}
+    if adapter:
+        caps = adapter.get("caps") or {}
+        a(f"| Monitor mode | {'✔ yes' if caps.get('monitor') else '✖ no'} |")
+        a(f"| Deauth injection | {_cap(caps.get('injection'))} |")
+        if adapter.get("note"):
+            a(f"| Adapter note | {adapter['note']} |")
+    a("")
+    if net.get("adapters_seen"):
+        a("")
+        a("**Wireless adapters detected on the audit machine:**")
+        a("")
+        a("| Interface | Driver | Bus | Verdict | Monitor | Injection |")
+        a("|---|---|---|---|---|---|")
+        for ad in net["adapters_seen"]:
+            caps = ad.get("caps") or {}
+            a(f"| `{ad.get('interface')}` | `{ad.get('driver') or '?'}` | "
+              f"{ad.get('bus') or '—'} | {ad.get('verdict')} | "
+              f"{_cap(caps.get('monitor'))} | {_cap(caps.get('injection'))} |")
     a("")
     a("## 3. Reconnaissance")
     a("")

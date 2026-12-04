@@ -19,13 +19,15 @@ from .audit import AuditResult, run as run_audit
 from .consent import Authorization
 from .inspect_handshake import (AccessPoint, ScanSnapshot, parse_airodump_csv,
                                 parse_aireplay_deauth, parse_handshake_header)
+from .adapters import (Capabilities, InterfaceReport, inspect_interfaces,
+                       print_inventory, profile_for, _yn)
 from .interface import (WirelessInterface, check_kill, disable_monitor,
                         enable_monitor, set_channel)
 from .pcap import HandshakeReport, detect as detect_handshake
 from .report import Report, write_all
 from .runner import CommandError, CommandRunner
 from .strength import assess
-from .wordlist import Wordlist, resolve as resolve_wordlist
+from .wordlist import Wordlist, choose as choose_wordlist, resolve as resolve_wordlist
 
 
 @dataclass
@@ -42,6 +44,7 @@ class SessionConfig:
     out_dir: str = "./wifi-hacker-runs"
     keep_monitor: bool = False
     capture: str | None = None      # reuse an existing .cap/.pcap instead of capturing
+    probe: bool = False             # runtime monitor-mode round-trip per adapter
     passphrase: str | None = None   # verification mode (owner-supplied)
     dry_run: bool = False
     verbose: bool = True
@@ -63,6 +66,9 @@ class Session:
         self.auth = auth
         self.runner = CommandRunner(dry_run=cfg.dry_run, verbose=cfg.verbose)
         self.iface: WirelessInterface | None = None
+        self.iface_report: InterfaceReport | None = None
+        self.adapters: list[InterfaceReport] = []
+        self.wordlist_choice: str | None = None
         self.target: AccessPoint | None = None
         self.snapshot = ScanSnapshot()
         self.wordlist: Wordlist | None = None
@@ -94,42 +100,98 @@ class Session:
         raise SystemExit(1)
 
     # ---------------------------------------------------------------- 0. setup
-    def prepare_interface(self) -> None:
-        ui.step("Preparing the wireless interface")
-        from .interface import list_interfaces
-        interfaces = list_interfaces(self.runner)
-        if not interfaces and self.cfg.dry_run:
-            ui.warn("dry-run: pretending a wireless adapter named wlan0 exists")
-            interfaces = [WirelessInterface(name="wlan0", driver="demo")]
-        if not interfaces:
-            self._fail("no wireless interface found — is the Wi-Fi adapter plugged in?")
-        if len(interfaces) == 1:
-            chosen = interfaces[0]
-            ui.info(f"found {chosen.describe()}")
+    def choose_wordlist(self) -> str | None:
+        """Step 1 — settle the wordlist before anything touches the radio."""
+        ui.step("Wordlist for the offline password audit")
+        choice = choose_wordlist(
+            self.runner,
+            explicit=self.cfg.wordlist,
+            interactive=self.cfg.interactive,
+        )
+        self.wordlist_choice = choice
+        if choice and choice != "__generate__":
+            self.log("wordlist", f"using {choice}")
         else:
-            chosen = self._choose(interfaces)
-        self.iface = chosen
-        self.log("interface", f"selected {chosen.name} (driver={chosen.driver or '?'})")
+            ui.info("no installed wordlist: a targeted list will be generated "
+                    "from the target SSID at the audit step")
+            self.log("wordlist", "will generate from SSID")
+        return choice
 
+    def inspect_adapters(self) -> None:
+        """Step 2 — what wireless hardware exists, which driver, and can it do the job?"""
+        ui.step("Wireless hardware & driver capability check")
+
+        reports = inspect_interfaces(self.runner, probe=self.cfg.probe)
+        if not reports and self.cfg.dry_run:
+            ui.warn("dry-run: pretending an AR9271-style adapter named wlan0 exists")
+            demo = InterfaceReport(
+                name="wlan0", driver="ath9k_htc", phy="phy0", bus="usb",
+                chipset="demo adapter",
+                profile=profile_for("ath9k_htc"),
+                caps=Capabilities(monitor=True, injection=True, monitors_from_phy=True,
+                                  channels_2ghz=list(range(1, 14)),
+                                  channels_5ghz=[],
+                                  probe_notes=["simulated by --dry-run"]),
+            )
+            demo.usable = True
+            reports = [demo]
+        if not reports:
+            self._fail("no wireless interface found — is the Wi-Fi adapter plugged in?")
+
+        self.adapters = reports
+        print_inventory(reports)
+
+        usable = [r for r in reports if r.usable]
+        if not usable:
+            self._fail("none of the adapters above can enter monitor mode; "
+                       "the audit cannot continue")
+        for r in usable:
+            if r.caps.injection is False:
+                ui.warn(f"{r.name} can capture but cannot inject deauth frames — "
+                        f"the audit will run in passive mode "
+                        f"(use --capture FILE for an existing handshake)")
+                break
+
+        if len(usable) == 1 or not self.cfg.interactive:
+            chosen = usable[0]
+            if len(usable) == 1:
+                ui.info(f"using the only capable adapter: {chosen.name}")
+        else:
+            chosen = self._choose(usable)
+
+        self.iface = WirelessInterface(
+            name=chosen.name, phy=chosen.phy, driver=chosen.driver,
+            mode=chosen.state, chipset=chosen.chipset,
+        )
+        self.iface_report = chosen
+        self.log("hardware", f"{chosen.name} driver={chosen.driver or '?'} "
+                             f"monitor={_yn(chosen.caps.monitor)} "
+                             f"injection={_yn(chosen.caps.injection)}")
+        if chosen.caps.injection is False and self.cfg.deauth != "never":
+            self.cfg.deauth = "never"
+            ui.info("deauth set to 'never' because this driver cannot inject")
+
+    def enable_monitor(self) -> None:
+        """Step 3 — suspend interfering services and switch to monitor mode."""
+        ui.step("Entering monitor mode")
         check_kill(self.runner)
         self.log("interface", "suspended interfering services")
-
         try:
-            enable_monitor(self.runner, chosen)
+            enable_monitor(self.runner, self.iface)  # type: ignore[arg-type]
         except RuntimeError as exc:
-            self._fail(str(exc))
-        self.log("interface", f"monitor mode ready: {chosen.monitor_name}")
+            self._fail(f"{exc}\n  the adapter reported monitor support but could not switch; "
+                       f"try 'sudo airmon-ng check kill' and rerun")
+        self.log("interface", f"monitor mode ready: {self.iface.monitor_name}")  # type: ignore[union-attr]
 
-    def _choose(self, interfaces: list[WirelessInterface]) -> WirelessInterface:
-        ui.info("several wireless interfaces found:")
-        for i, itf in enumerate(interfaces, 1):
-            ui.kv(str(i), itf.describe())
+    def _choose(self, interfaces: list[InterfaceReport]) -> InterfaceReport:
         if not self.cfg.interactive:
             return interfaces[0]
         while True:
             try:
-                raw = input(f"  {ui.cyan('?')} choose [1-{len(interfaces)}] (1): ").strip()
-            except EOFError:
+                raw = input(f"  {ui.cyan('?')} which adapter to use "
+                            f"[1-{len(interfaces)}] (1): ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
                 return interfaces[0]
             if not raw:
                 return interfaces[0]
@@ -138,7 +200,9 @@ class Session:
                 if 0 <= idx < len(interfaces):
                     return interfaces[idx]
             except ValueError:
-                pass
+                for itf in interfaces:
+                    if itf.name.lower() == raw.lower():
+                        return itf
             ui.warn("invalid choice")
 
     # --------------------------------------------------------- 1. reconnaissance
@@ -456,7 +520,7 @@ class Session:
         ui.step("Offline password audit")
         self.wordlist = resolve_wordlist(
             self.runner,
-            explicit=self.cfg.wordlist,
+            explicit=self.wordlist_choice or self.cfg.wordlist,
             ssid=self.target.essid,  # type: ignore[union-attr]
             out_dir=self.out_dir,
             max_lines=self.cfg.max_wordlist_lines,
@@ -519,6 +583,8 @@ class Session:
                 "interface": self.iface.name if self.iface else "",
                 "monitor_interface": self.iface.monitor_name if self.iface else "",
                 "driver": self.iface.driver if self.iface else "",
+                "adapter": self.iface_report.to_dict() if self.iface_report else {},
+                "adapters_seen": [a.to_dict() for a in self.adapters],
                 "tool_version": __version__,
             },
             wordlist=self.wordlist.to_dict() if self.wordlist else {},
@@ -554,12 +620,16 @@ class Session:
                 pass
 
     def run(self) -> int:
-        ui.reset_steps()
+        ui.reset_steps(total=9)
         print(ui.bold(ui.magenta("\n  WiFi-Hacker v" + __version__)) +
               ui.dim("  — authorized wireless security audit"))
         print(ui.dim(f"  output directory: {self.out_dir}"))
         try:
-            self.prepare_interface()
+            # 1) wordlist  2) hardware/driver capability  3) monitor mode
+            # 4) scan      5) pick the network           6) rest of the audit
+            self.choose_wordlist()
+            self.inspect_adapters()
+            self.enable_monitor()
             self.scan()
             self.choose_target()
             clients = self.discover_clients()

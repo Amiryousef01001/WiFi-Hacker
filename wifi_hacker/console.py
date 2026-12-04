@@ -52,18 +52,20 @@ def magenta(t: str) -> str:
 
 
 _STEP = 0
+_TOTAL = 9
 
 
-def reset_steps() -> None:
-    global _STEP
+def reset_steps(total: int = 9) -> None:
+    global _STEP, _TOTAL
     _STEP = 0
+    _TOTAL = total
 
 
 def step(title: str) -> None:
-    """Print a numbered phase header: [3/7] Capture handshake."""
+    """Print a numbered phase header: [3/9] Entering monitor mode."""
     global _STEP
     _STEP += 1
-    print(f"\n{blue(f'[{_STEP}/7]')} {bold(title)}")
+    print(f"\n{blue(f'[{_STEP}/{_TOTAL}]')} {bold(title)}")
     print(dim("─" * min(72, max(20, len(title) + 16))))
 
 

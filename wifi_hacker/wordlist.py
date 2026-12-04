@@ -17,6 +17,7 @@ from __future__ import annotations
 import itertools
 import os
 import string
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,8 +52,98 @@ class Wordlist:
     def to_dict(self) -> dict:
         return {"path": self.path, "source": self.source, "candidates": self.lines}
 
+    def describe(self) -> str:
+        return f"{self.source} · {self.lines:,} candidates · {self.path}"
+
+
+def validate(path: str) -> tuple[bool, str, int]:
+    """Check that *path* looks like a usable newline-separated wordlist.
+
+    Returns (ok, message, candidate_count). Only the first 2000 lines are read,
+    so a 130 MB rockyou file is validated instantly.
+    """
+    if not os.path.exists(path):
+        return False, "file does not exist", 0
+    if os.path.isdir(path):
+        return False, "that is a directory, not a file", 0
+    if not os.access(path, os.R_OK):
+        return False, "file is not readable (check permissions)", 0
+    if path.endswith((".gz", ".tar.gz", ".zip", ".7z")):
+        return False, "compressed file — decompress it first (e.g. gunzip)", 0
+
+    sample, nonempty, charset = [], 0, set()
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for i, line in enumerate(fh):
+                if i >= 2000:
+                    break
+                token = line.strip()
+                if not token:
+                    continue
+                nonempty += 1
+                sample.append(token)
+                charset.update(token[:20])
+    except OSError as exc:
+        return False, f"cannot read file: {exc}", 0
+
+    if nonempty == 0:
+        return False, "file is empty", 0
+    if nonempty < len(sample) * 0.6:
+        return False, "too many blank lines — is this really a wordlist?", 0
+    if len(charset) < 4:
+        return False, "content does not look like passwords (binary file?)", 0
+    if max(len(s) for s in sample) > 4096:
+        return False, "lines are far too long — wrong file type?", 0
+
+    return True, f"looks good (sample: {', '.join(sample[:3])}…)", _count_lines(path)
+
+
+def prompt_for_wordlist(*, default: str | None = None) -> str:
+    """Ask the operator for a wordlist path, validating it before accepting."""
+    print(ui.bold("\n  Step 1 — Wordlist for the offline password audit"))
+    print(ui.dim("  Enter the path to a wordlist (one candidate per line), "
+                 "or type 'gen' to build one from the SSID later."))
+    sys_wl = find_system_wordlist()
+    if sys_wl:
+        ui.info(f"found installed wordlist: {sys_wl}")
+    suggested = default or sys_wl or ""
+    if suggested:
+        ui.info(f"press Enter to use: {suggested}")
+
+    while True:
+        try:
+            raw = input(f"  {ui.cyan('?')} wordlist path: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            raise SystemExit(ui.red("✖ cancelled at the wordlist step"))
+        if not raw:
+            if suggested:
+                ok, msg, count = validate(suggested)
+                if ok:
+                    ui.ok(f"{suggested} — {msg} ({count:,} candidates)")
+                    return suggested
+                ui.warn(f"{suggested} is not usable: {msg}")
+                continue
+            ui.warn("no path given and nothing installed — type 'gen'")
+            continue
+        if raw.lower() in {"gen", "generate", "auto", "0"}:
+            ui.info("a targeted wordlist will be generated from the target SSID")
+            return "__generate__"
+        raw = os.path.expanduser(raw)
+        ok, msg, count = validate(raw)
+        if ok:
+            ui.ok(f"{raw} — {msg} ({count:,} candidates)")
+            return raw
+        ui.warn(f"{raw}: {msg}")
+        if count == 0 and msg.startswith("compressed"):
+            guess = raw.rsplit(".gz", 1)[0]
+            if os.path.exists(guess):
+                ui.info(f"decompressed copy present: {guess}")
+
 
 def _count_lines(path: str) -> int:
+    if not os.path.exists(path):
+        return 0
     try:
         n = 0
         with open(path, "rb") as fh:
@@ -70,14 +161,40 @@ def find_system_wordlist() -> str | None:
     return None
 
 
+def choose(runner: CommandRunner, *, explicit: str | None, interactive: bool,
+           default: str | None = None) -> str | None:
+    """Step 1 of the flow: settle on a wordlist source before touching the radio.
+
+    Returns a path, the sentinel ``"__generate__"``, or None in non-interactive
+    mode with nothing available (the caller then generates from the SSID).
+    """
+    if explicit:
+        ok, msg, count = validate(explicit)
+        if not ok:
+            raise SystemExit(ui.red(f"✖ wordlist {explicit}: {msg}"))
+        ui.ok(f"wordlist: {explicit} ({count:,} candidates)")
+        return explicit
+    if not interactive:
+        sys_wl = find_system_wordlist()
+        if sys_wl:
+            ui.ok(f"wordlist: {sys_wl} ({_count_lines(sys_wl):,} candidates)")
+            return sys_wl
+        return "__generate__"
+    scope = [p for p in SYSTEM_WORDLISTS if os.path.exists(p)]
+    if scope and default is None:
+        default = scope[0]
+    return prompt_for_wordlist(default=default)
+
+
 def resolve(runner: CommandRunner, *, explicit: str | None, ssid: str | None,
             out_dir: str, max_lines: int = 400_000,
             numeric_ranges: bool = True) -> Wordlist:
     """Pick or build the wordlist to audit with."""
-    if explicit:
-        if not os.path.exists(explicit):
-            raise SystemExit(ui.red(f"✖ wordlist not found: {explicit}"))
-        wl = Wordlist(explicit, "user-supplied", _count_lines(explicit))
+    if explicit and explicit != "__generate__":
+        ok, msg, count = validate(explicit)
+        if not ok:
+            raise SystemExit(ui.red(f"✖ wordlist {explicit}: {msg}"))
+        wl = Wordlist(explicit, "user-supplied", count)
         ui.ok(f"using supplied wordlist: {explicit} ({wl.lines:,} candidates)")
         return wl
 

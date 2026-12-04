@@ -67,6 +67,11 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("output & behaviour")
     g.add_argument("-o", "--out", default="./wifi-hacker-runs",
                    help="directory for captures and reports")
+    g.add_argument("--probe", action="store_true",
+                   help="really round-trip each adapter through monitor mode to test it "
+                        "(restores managed mode afterwards)")
+    g.add_argument("--list-adapters", action="store_true",
+                   help="only list wireless adapters, drivers and capabilities, then exit")
     g.add_argument("--keep-monitor", action="store_true",
                    help="leave the interface in monitor mode afterwards")
     g.add_argument("--no-color", action="store_true")
@@ -146,6 +151,15 @@ def main(argv: list[str] | None = None) -> int:
             print("  or:  " + ui.cyan(install_hint(distro)))
             return 1
 
+    if args.list_adapters:
+        from .adapters import inspect_interfaces, print_inventory
+        reports = inspect_interfaces(runner, probe=args.probe)
+        if not reports:
+            ui.error("no wireless interfaces found")
+            return 1
+        print_inventory(reports)
+        return 0
+
     if args.check:
         ok = check_all(runner)
         ui.ok("prerequisites OK") if ok else None
@@ -177,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
         wordlist=args.wordlist,
         engine=args.engine,
         out_dir=args.out,
+        probe=args.probe,
         keep_monitor=args.keep_monitor,
         capture=args.capture,
         passphrase=args.passphrase,

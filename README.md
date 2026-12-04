@@ -19,14 +19,22 @@
 ## What it does
 
 ```
-[1/7] interface   find the Wi-Fi card, kill interfering services, enable monitor mode
-[2/7] recon       scan 2.4 + 5 GHz, list SSIDs / BSSIDs / channel / security / signal
-[3/7] target      you pick the network (or --ssid / --bssid)
-[4/7] clients     listen on the target channel and list associated client MACs
-[5/7] handshake   start airodump-ng, send targeted deauth (aireplay-ng), poll for WPA 4-way
-[6/7] audit       offline dictionary audit with aircrack-ng (or hashcat if present)
-[7/7] report      Markdown + JSON + HTML report with the key, entropy and hardening advice
+[1/9] wordlist    you point it at a wordlist (validated) or ask it to build one
+[2/9] hardware    lists every adapter: driver, phy, bus, and CAN IT DO THE JOB?
+                  (monitor mode ✔/✖, deauth injection ✔/✖, 2.4/5 GHz)
+[3/9] monitor     `airmon-ng check kill` + monitor mode on the chosen adapter
+[4/9] recon       scan 2.4 + 5 GHz: SSID / BSSID / channel / security / signal
+[5/9] target      you pick the network from the table (or --ssid / --bssid)
+[6/9] clients     list the client MACs associated with the target
+[7/9] handshake   airodump-ng + targeted deauth (aireplay-ng), poll for the WPA 4-way
+[8/9] audit       offline dictionary audit: aircrack-ng (or hashcat if installed)
+[9/9] report      Markdown + JSON + HTML: the key, its entropy, hardening advice
 ```
+
+Step 2 is a read-only inventory first: it reports what each adapter *is* and
+whether it can monitor/inject, and only adapters that can monitor are offered
+for the audit. Intel (`iwlwifi`) is common on laptops: monitor ✔, injection ✖ —
+the tool then switches itself to passive capture automatically.
 
 The recovered passphrase is printed on the last line, e.g.
 
@@ -48,12 +56,25 @@ python -m wifi_hacker --install-deps
 # 2) sanity check
 python -m wifi_hacker --check
 
-# 3) run it (needs root for monitor mode + raw sockets)
+# 3) see what your Wi-Fi hardware can actually do (no changes, no root needed)
+python -m wifi_hacker --list-adapters
+
+# 4) run it (needs root for monitor mode + raw sockets)
 sudo python -m wifi_hacker
 ```
 
-No options → fully interactive: the tool scans, shows a table of networks, you
-type the number of the target, and the rest happens by itself.
+No options → fully interactive, in this order:
+
+1. **Wordlist** — it asks for a path, validates it (exists, readable, not
+   compressed, really one candidate per line) and shows the candidate count.
+   Press Enter to accept an installed `rockyou`, or type `gen` to build one from
+   the SSID later.
+2. **Adapters** — prints a table of every wireless interface with driver, phy,
+   bus, adapter name and `monitor ✔ / injection ✖`, plus a verdict
+   (🟢 excellent / 🟨 monitor-only / 🟥 unusable). If more than one adapter can
+   do the job, you pick one.
+3. **Monitor mode** → **scan** → **table of networks** → you type the number of
+   the target (or its SSID) and the rest runs by itself.
 
 ### Unattended (scripted) use
 
@@ -97,6 +118,8 @@ python -m wifi_hacker --ssid DemoNet --dry-run -y
 | `--capture FILE` | reuse an existing `.cap` / `.pcap` |
 | `--gen-wordlist SSID` | build a targeted wordlist and exit |
 | `-o DIR` | output directory (default `./wifi-hacker-runs`) |
+| `--list-adapters` | inventory only: interfaces, drivers, monitor/injection capability |
+| `--probe` | really round-trip an adapter through monitor mode to test it (restores it) |
 | `--keep-monitor` | leave the card in monitor mode afterwards |
 | `--install-deps` | detect distro and install missing prerequisites |
 | `--check` | prerequisites + authorization check, then exit |
@@ -104,9 +127,25 @@ python -m wifi_hacker --ssid DemoNet --dry-run -y
 | `--dry-run` | print commands, simulate the flow, change nothing |
 | `-y` | non-interactive |
 
+## Adapter capability check
+
+`--list-adapters` needs no root and changes nothing:
+
+```
+   iface  driver     phy   bus  adapter            capability
+─────────────────────────────────────────────────────────────────────
+🟢  wlan1  ath9k_htc  phy1  usb  AR9271 802.11n     monitor ✔ / injection ✔
+🟨  wlan0  iwlwifi    phy0  pci  Intel AX201        monitor ✔ / injection ✖
+```
+
+The verdict combines three sources: a driver knowledge table (29 drivers),
+what `iw phy` advertises (`Supported interface modes`, 2.4/5 GHz channel lists),
+and optionally a real monitor-mode round-trip (`--probe`). With `--probe` the
+card really is switched to monitor mode and restored to managed mode right away.
+
 ## Wordlists — three sources, automatic
 
-1. `--wordlist PATH` — used verbatim.
+1. `--wordlist PATH` (or the path you type at step 1) — validated, then used verbatim.
 2. Installed `rockyou` (from the `wordlists` / `seclists` package) if present.
 3. **Generated locally** from the target SSID: SSID + every common suffix
    (`123`, `1234`, `!`, years), `SSID` + `2024..2026`, seasons, common router
@@ -153,6 +192,8 @@ the right package manager for Arch/CachyOS, Debian/Ubuntu/Kali, Fedora, openSUSE
 
 ## Notices
 
+* Adapters that cannot inject (Intel, most Broadcom) are detected up front and
+  the run continues in passive mode instead of failing at the deauth step.
 * `airmon-ng check kill` stops NetworkManager / `wpa_supplicant`: **your own
   internet drops during the audit**. It is restored when the run finishes
   (managed mode is put back unless `--keep-monitor`).
@@ -165,13 +206,14 @@ the right package manager for Arch/CachyOS, Debian/Ubuntu/Kali, Fedora, openSUSE
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m pytest -q          # 29 tests, no hardware needed
+python -m pytest -q          # 49 tests, no hardware needed
 ```
 
 The test suite covers the airodump-ng CSV/UI parsers, EAPOL message decoding
 (synthetic 4-way handshakes are built byte by byte in `tests/pcap_builder.py`),
-the wordlist generator, strength scoring, report rendering, the command runner
-and a full end-to-end `--dry-run` of all seven phases.
+adapter/driver verdicts (with a scripted `iw`), wordlist validation and the
+interactive prompt, the wordlist generator, strength scoring, report rendering,
+the command runner and a full end-to-end `--dry-run` of all nine phases.
 
 See [`docs/architecture.md`](docs/architecture.md) for the module map and
 [`docs/troubleshooting.md`](docs/troubleshooting.md) for driver/capture problems.

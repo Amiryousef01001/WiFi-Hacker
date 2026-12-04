@@ -39,26 +39,13 @@ class WirelessInterface:
 
 
 def list_interfaces(runner: CommandRunner) -> list[WirelessInterface]:
-    """Physical wireless interfaces (no monitor/p2p virtual devices)."""
-    res = runner.run(["iw", "dev"], quiet=True, timeout=15)
-    if not res.ok:
-        return []
-    ifaces: list[WirelessInterface] = []
-    current: WirelessInterface | None = None
-    for line in res.stdout.splitlines():
-        m = re.search(r"Interface\s+(\S+)", line)
-        if m:
-            current = WirelessInterface(name=m.group(1))
-            ifaces.append(current)
-            continue
-        if current is None:
-            continue
-        m = re.search(r"type\s+(\S+)", line)
-        if m:
-            current.mode = m.group(1)
-    # Drop monitor/p2p virtual interfaces when a physical one exists.
-    physical = [i for i in ifaces if i.mode not in {"monitor", "P2P-device"}]
-    return physical or ifaces
+    """Physical wireless interfaces (monitor/p2p virtual devices excluded)."""
+    from .adapters import inspect_interfaces
+    return [
+        WirelessInterface(name=r.name, phy=r.phy, driver=r.driver, mode=r.state,
+                          chipset=r.chipset)
+        for r in inspect_interfaces(runner)
+    ]
 
 
 def driver_of(runner: CommandRunner, iface: str) -> str:
