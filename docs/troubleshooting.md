@@ -79,3 +79,43 @@ python -m wifi_hacker --ssid MyNet --dry-run -y
 
 This walks all seven phases, prints every command it *would* run, and writes a
 report with clearly marked simulated values.
+
+## 10. «چطور برای بار اول تست کنم؟» — اولین اجرا بدون هیچ ریسکی
+
+```bash
+# 0) کد را بگیر (تنها کاری که سخت نیست)
+git clone -b arena/a8aa95af-wifi-hacker https://github.com/Amiryousef01001/WiFi-Hacker.git
+cd WiFi-Hacker
+
+# 1) نمایش کل مسیر با داده‌های ساختگی — نه sudo، نه تغییر شبکه
+python -m wifi_hacker --dry-run -y
+
+# 2) تست‌های خودکار (بدون سخت‌افزار)
+python -m pytest -q          # یا: python -m unittest discover -s tests
+```
+
+در مرحلهٔ ۲ (`[2/9]`) اگر پیام «dry-run: pretending an AR9271-style adapter…»
+دیدید یعنی داده نمایشی است و هیچ کارتی لمس نشده — این حالت فقط برای دیدن
+جریان کار است.
+
+### اجرای واقعی، بدون دی‌اتنت
+
+```bash
+python -m wifi_hacker --adapters                 # ۱) کارت‌ها و توانایی‌شان (بدون root)
+sudo python -m wifi_hacker --install-deps        # ۲) نصب پیش‌نیازها
+python -m wifi_hacker --check                    # ۳) بررسی نصب + اجازه‌نامه
+sudo python -m wifi_hacker --deauth never        # ۴) فقط رصد + کپچر (امن‌ترین حالت)
+```
+
+`--deauth never` هیچ فریمی به شبکه نمی‌فرستد؛ فقط گوش می‌دهد. اگر کارت
+اینجکشن نداشته باشد (مثل `iwlwifi`) ابزار خودش همین حالت را انتخاب می‌کند.
+
+### با یک کپچر آماده (بدون رادیو، بدون root)
+
+```bash
+sudo python -m wifi_hacker --capture my.cap --bssid AA:BB:CC:DD:EE:FF \
+     --wordlist /usr/share/wordlists/rockyou.txt --deauth never -y
+```
+
+این مسیر فقط فایل را تحلیل می‌کند: هندشیک را می‌شمارد، با aircrack-ng
+وردلیست را امتحان می‌کند و گزارش می‌سازد. برای دموی کلاس عالی است.

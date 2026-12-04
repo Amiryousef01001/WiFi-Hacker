@@ -70,7 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--probe", action="store_true",
                    help="really round-trip each adapter through monitor mode to test it "
                         "(restores managed mode afterwards)")
-    g.add_argument("--list-adapters", action="store_true",
+    g.add_argument("--list-adapters", "--adapters", "-l", dest="list_adapters",
+                   action="store_true",
                    help="only list wireless adapters, drivers and capabilities, then exit")
     g.add_argument("--keep-monitor", action="store_true",
                    help="leave the interface in monitor mode afterwards")
@@ -112,6 +113,9 @@ def main(argv: list[str] | None = None) -> int:
 
     print(ui.magenta(BANNER))
     print(ui.dim("  WPA2 Wi-Fi security audit · for networks you own or may test\n"))
+
+    if getattr(args, "adapters", False):
+        args.list_adapters = True
 
     if args.show_authorization:
         auth = load_authorization()
