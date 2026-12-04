@@ -1,7 +1,7 @@
 """Wireless interface management: find the card, enable monitor mode, restore.
 
-We prefer plain ``iw``/``ip`` (predictable, no surprise process killing) and
-fall back to ``airmon-ng`` when the driver needs it.  The original interface
+We prefer ``airmon-ng`` to match the manual monitor setup and use
+plain ``iw``/``ip`` as a fallback.  The original interface
 state is remembered so ``restore()`` always puts the system back the way it was.
 """
 from __future__ import annotations
@@ -81,6 +81,17 @@ def enable_monitor(runner: CommandRunner, iface: WirelessInterface,
     driver = iface.driver or driver_of(runner, iface.name)
     iface.driver = driver
     ui.info(f"preparing {iface.name} (driver={driver or 'unknown'})")
+
+    if prefer_airmon and runner.exists("airmon-ng"):
+        ui.info(f"enabling monitor mode with airmon-ng on {iface.name}")
+        if _airmon_start(runner, iface):
+            monitor = _find_monitor(runner, iface.phy)
+            if monitor:
+                iface.monitor_name = monitor
+                iface.monitor_mode = True
+                ui.ok(f"monitor interface ready: {ui.cyan(monitor)}")
+                return iface
+        ui.warn("airmon-ng did not produce a verified monitor interface; falling back to iw")
 
     # Bring the link down, ask the card for monitor mode, bring it back up.
     with ui.Spinner(f"switching {iface.name} to monitor mode"):

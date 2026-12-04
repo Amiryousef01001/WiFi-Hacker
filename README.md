@@ -293,3 +293,18 @@ sudo aircrack-ng -w rockyou.txt capture.cap [handshake file]
 و بعد هم همه چی رو میده
 
 اون تیکه رو هم نزدم چون نمیزاشت بفرستم
+
+### Monitor setup matching the manual workflow
+
+The default monitor backend now actually honors `prefer_airmon=True`: it starts
+`airmon-ng` on the selected existing interface, discovers the resulting monitor
+interface on the same PHY, and passes that name to scan and capture commands.
+If airmon fails, direct iw setup remains a fallback. This aligns setup with the
+reported successful manual workflow; real-hardware visibility is not guaranteed.
+The executable is `airmon-ng` (not `airomong-ng`); it enables monitor mode, while
+`airodump-ng` lists networks. Do not assume a monitor interface already exists.
+The later targeted capture already supplies the selected BSSID and channel and
+an output prefix. Existing active-testing and offline-audit options remain
+subject to authorization; the default for unverified Intel injection remains
+passive. A dictionary audit does not guarantee password recovery, particularly
+for SAE sessions. The Persian workflow notes above are retained as user notes.
