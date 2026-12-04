@@ -180,7 +180,7 @@ def render_markdown(report: Report) -> str:
     a("| Property | Value |")
     a("|---|---|")
     a(f"| Engine | {audit.get('engine', '—')} |")
-    a(f"| Wordlist | `{report.wordlist.get('path', '—')} ` ({report.wordlist.get('candidates', 0):,} candidates) |")
+    a(f"| Wordlist | `{report.wordlist.get('path', '—')}` ({report.wordlist.get('candidates', 0):,} candidates) |")
     a(f"| Candidates tried | {audit.get('candidates_tried', 0):,} |")
     a(f"| Duration | {audit.get('duration_seconds', 0)} s |")
     a(f"| Result | {'**password recovered**' if audit.get('key') else audit.get('status', '—')} |")
@@ -193,9 +193,17 @@ def render_markdown(report: Report) -> str:
           "handing the report in, or keep the report private.")
         a("")
     else:
-        a("The passphrase was **not** present in the supplied wordlist. That is a "
-          "positive result for the network but not proof of strength: a targeted "
-          "or larger wordlist, or GPU acceleration, may still recover it.")
+        status = audit.get("status")
+        if status == "not_in_wordlist":
+            a("The passphrase was **not** present in the supplied wordlist. That is "
+              "not proof of strength: a targeted or larger wordlist, or GPU "
+              "acceleration, may still recover it.")
+        elif status == "no_handshake":
+            a("The audit did not run: the capture had no usable handshake.")
+        else:
+            a("**The audit did not complete** (no KEY FOUND and no exhausted-"
+              "wordlist verdict). This is NOT a password-strength result. Check "
+              "`aircrack.log` in the run folder and rerun.")
         a("")
     a("## 7. Password strength verdict")
     a("")

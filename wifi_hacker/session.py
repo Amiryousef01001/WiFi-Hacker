@@ -590,7 +590,8 @@ class Session:
     def finish(self, clients: list | None = None, deauth_sent: int = 0) -> list[str]:
         ui.step("Writing the report")
         target = self.target
-        strength = assess(self.audit.key if self.audit else None)
+        strength = assess(self.audit.key if self.audit else None,
+                          self.audit.status if self.audit else None)
         report = Report(
             authorization=self.auth.to_dict(),
             target={**target.to_dict(), "ssid": target.essid,  # type: ignore[union-attr]
@@ -615,7 +616,7 @@ class Session:
             strength=strength,
             timeline=self.timeline,
             notes=self.notes + [
-                f"scan window: {self.cfg.duration}s at 2.4+5 GHz",
+                f"scan window: {self.cfg.duration}s on band {self.cfg.band}",
                 "offline audit performed locally; no traffic left the machine",
             ],
         )

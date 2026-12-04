@@ -67,17 +67,25 @@ def _has_repeat(password: str) -> bool:
     return bool(re.search(r"(.)\1{2,}", password))
 
 
-def assess(password: str | None) -> Strength:
+def assess(password: str | None, status: str | None = None) -> Strength:
     if not password:
+        if status == "not_in_wordlist":
+            finding = ("The supplied wordlist did not contain the password. This does "
+                       "not measure its strength.")
+        elif status == "no_handshake":
+            finding = "No usable handshake was captured; no password test was run."
+        else:
+            finding = ("The offline audit did not complete, so no password verdict "
+                       "is available.")
         return Strength(
             score=0,
             label="unknown (password not recovered)",
             entropy_bits=0.0,
-            findings=["The wordlist did not contain this password."],
+            findings=[finding],
             recommendations=[
-                "Treat a non-recovered password as a sign the passphrase has some "
-                "resistance, but verify it is not a leaked password.",
-                "Confirm the passphrase is at least 12 characters and unique.",
+                "Use a long, unique passphrase (at least 16 random characters or a "
+                "diceware-style phrase); a common-word wordlist result is not proof.",
+                "Confirm the passphrase is not reused on other services.",
             ],
         )
 

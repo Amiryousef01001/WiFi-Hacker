@@ -308,3 +308,10 @@ an output prefix. Existing active-testing and offline-audit options remain
 subject to authorization; the default for unverified Intel injection remains
 passive. A dictionary audit does not guarantee password recovery, particularly
 for SAE sessions. The Persian workflow notes above are retained as user notes.
+
+### Audit results must match what actually ran
+
+If `aircrack-ng` exits without `KEY FOUND` and without the dictionary-exhausted
+message, the audit is reported as **not completed**, never as "password not in
+wordlist". The raw output is saved as `aircrack.log` beside the capture file.
+Hashcat/hcxtools is recommended for the faster path: `sudo pacman -S --needed hashcat hcxtools`.

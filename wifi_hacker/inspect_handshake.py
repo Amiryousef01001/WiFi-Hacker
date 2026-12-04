@@ -293,6 +293,4 @@ def parse_aircrack_result(text: str) -> tuple[str | None, str]:
         return None, "no_handshake"
     if "Passphrase not in dictionary" in text:
         return None, "not_in_wordlist"
-    if "not found" in text.lower():
-        return None, "not_in_wordlist"
     return None, "unknown"

@@ -68,6 +68,12 @@ def crack_with_aircrack(
             f"{wordlist.lines:,} candidates")
     res = runner.run(argv, timeout=timeout, quiet=False)
     out = (res.stdout or "") + "\n" + (res.stderr or "")
+    log_path = os.path.join(os.path.dirname(pcap) or ".", "aircrack.log")
+    try:
+        with open(log_path, "w", encoding="utf-8") as fh:
+            fh.write(out)
+    except OSError:
+        log_path = ""
     key, status = parse_aircrack_result(out)
 
     tried = 0
@@ -78,6 +84,13 @@ def crack_with_aircrack(
     if speed:
         ui.info(f"speed: {speed.group(1)}")
 
+    notes = ""
+    if status == "unknown":
+        notes = (f"aircrack-ng exit code {res.returncode}; no KEY FOUND or "
+                 "dictionary-exhausted verdict was produced")
+        if log_path:
+            notes += f"; see {os.path.basename(log_path)}"
+        ui.error(f"aircrack-ng did not complete the audit — {notes}")
     if status == "found":
         ui.ok(f"password recovered: {ui.green(key or '')}")
     elif status == "not_in_wordlist":
@@ -92,6 +105,7 @@ def crack_with_aircrack(
         tried=tried,
         duration=res.duration,
         wordlist=wordlist.path,
+        notes=notes,
     )
 
 
@@ -124,10 +138,15 @@ def crack_with_hashcat(
         lines = [ln.strip() for ln in open(outfile, encoding="utf-8", errors="replace")
                  if ln.strip()]
         key = lines[-1].split(":")[-1] if lines else None
-    status = "found" if key else ("not_in_wordlist" if res.returncode == 1 else res.returncode)
-    return AuditResult(key=key, status="found" if key else "not_in_wordlist",
-                       engine="hashcat", wordlist=wordlist.path,
-                       duration=res.duration)
+    if key:
+        status = "found"
+    elif res.returncode == 1:  # hashcat: keyspace exhausted, no match
+        status = "not_in_wordlist"
+    else:
+        status = "unknown"
+    return AuditResult(key=key, status=status, engine="hashcat",
+                       wordlist=wordlist.path, duration=res.duration,
+                       notes=f"hashcat exit code {res.returncode}" if status == "unknown" else "")
 
 
 def evaluate(engine: str) -> str:
