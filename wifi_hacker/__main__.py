@@ -42,8 +42,11 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--ssid", help="SSID to audit (skips the interactive picker)")
     g.add_argument("--bssid", help="BSSID (AP MAC) to audit — unambiguous with repeaters")
     g.add_argument("--channel", type=int, help="force the channel (2.4 GHz: 1-14)")
-    g.add_argument("--duration", type=int, default=25,
-                   help="reconnaissance scan duration in seconds (default: 25)")
+    g.add_argument("--duration", type=int, default=60,
+                   help="reconnaissance scan duration in seconds (default: 60)")
+
+    g.add_argument("--band", choices=["bg", "a", "abg"], default="bg",
+                   help="scan band: bg=2.4 GHz (default), a=5 GHz, abg=both")
 
     g = p.add_argument_group("attack options")
     g.add_argument("--deauth", choices=["auto", "always", "never"], default="auto",
@@ -189,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         bssid=args.bssid,
         channel=args.channel,
         duration=0 if args.dry_run else args.duration,
+        band=args.band,
         deauth=args.deauth,
         deauth_count=args.deauth_count,
         deauth_timeout=args.deauth_timeout,

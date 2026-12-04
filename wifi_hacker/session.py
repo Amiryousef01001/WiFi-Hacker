@@ -35,7 +35,8 @@ class SessionConfig:
     ssid: str | None = None
     bssid: str | None = None
     channel: int | None = None
-    duration: int = 25
+    duration: int = 60
+    band: str = "bg"
     deauth: str = "auto"          # auto | always | never
     deauth_count: int = 10
     deauth_timeout: int = 45
@@ -213,10 +214,10 @@ class Session:
     def scan(self) -> None:
         ui.step("Reconnaissance — scanning for networks")
         monitor = self.iface.monitor_name  # type: ignore[union-attr]
-        ui.info(f"scanning for {self.cfg.duration}s on {monitor} (2.4+5 GHz)")
+        ui.info(f"scanning for {self.cfg.duration}s on {monitor} (band={self.cfg.band})")
 
         proc = self.runner.popen(
-            ["airodump-ng", "--band", "abg", "--write-interval", "1",
+            ["airodump-ng", "--band", self.cfg.band, "--write-interval", "1",
              "--output-format", "csv,pcap", "-w", self.scan_prefix, monitor],
             log_path=os.path.join(self.out_dir, "scan.log"),
             sudo=True,
@@ -229,22 +230,30 @@ class Session:
             deadline = time.time() + self.cfg.duration
             while time.time() < deadline:
                 time.sleep(1)
+                if proc.poll() is not None:
+                    self._fail(f"scanner exited early (code {proc.returncode}); "
+                               f"see {os.path.join(self.out_dir, 'scan.log')}")
                 snap = self._read_scan()
                 if snap and snap.access_points:
                     ui.progress_line(
                         f"  {ui.cyan('◎')} {len(snap.access_points)} networks, "
                         f"{len(snap.stations)} clients discovered… "
                         f"{int(deadline - time.time()):>3}s left")
-                    self.snapshot = snap
+                    self.snapshot.merge(snap)
         finally:
             self.runner.terminate(proc)
             self._procs.remove(proc)
         print()
-        self.snapshot = self._read_scan() or self.snapshot
+        final_snapshot = self._read_scan()
+        if final_snapshot is not None:
+            self.snapshot.merge(final_snapshot)
         if self.cfg.dry_run and not self.snapshot.access_points:
             self._demo_scan()
         ui.ok(f"scan finished: {len(self.snapshot.access_points)} networks, "
               f"{len(self.snapshot.stations)} clients")
+        if not self.cfg.dry_run and len(self.snapshot.access_points) <= 1:
+            ui.warn("Few networks seen: try --duration 120; for 5 GHz use --band a "
+                    "or --band abg. Keep scan.log and scan-01.csv for diagnosis.")
         self.log("recon", f"observed {len(self.snapshot.access_points)} APs")
 
     def _read_scan(self) -> ScanSnapshot | None:

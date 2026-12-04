@@ -155,6 +155,15 @@ class ScanSnapshot:
     access_points: list[AccessPoint] = field(default_factory=list)
     stations: list[Station] = field(default_factory=list)
 
+    def merge(self, newer: "ScanSnapshot") -> None:
+        """Retain observed devices when a live CSV rewrite is partial/empty."""
+        aps = {ap.bssid.upper(): ap for ap in self.access_points}
+        aps.update({ap.bssid.upper(): ap for ap in newer.access_points})
+        stations = {sta.bssid.upper(): sta for sta in self.stations}
+        stations.update({sta.bssid.upper(): sta for sta in newer.stations})
+        self.access_points = list(aps.values())
+        self.stations = list(stations.values())
+
     def find_ap(self, ssid: str | None = None, bssid: str | None = None) -> AccessPoint | None:
         for ap in self.access_points:
             if bssid and ap.bssid.upper() == bssid.upper():

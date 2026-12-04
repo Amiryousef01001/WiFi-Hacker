@@ -250,3 +250,16 @@ MIT — for education and authorized testing only.
   transition network is relevant to this tool's dictionary-audit workflow.
 - Paths pasted with one matching pair of single or double quotes are accepted
   by the wordlist prompt, including paths containing spaces.
+
+### Only one network appears
+
+Recon defaults to 60 seconds on 2.4 GHz (`--band bg`), matching airodump-ng's
+usual band rather than spreading a short scan across both bands. For 5 GHz
+choose `--band a`; for both choose `--band abg --duration 120`. Visibility is
+not guaranteed: signal, allowed channels, radio support and scan time matter.
+The scanner retains devices seen in earlier snapshots if the live CSV is
+partially rewritten. An early scanner exit now reports an error and the path
+to `scan.log`. If visibility still differs from a manual scan, retain the run's
+`scan.log` and `scan-01.csv` for comparison (these contain nearby network IDs;
+review/redact before sharing). Missing password recovery is a separate issue:
+inspect the handshake/audit status rather than assuming a longer scan fixes it.

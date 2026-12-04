@@ -56,3 +56,14 @@ def test_aircrack_result_parsing():
         "KEY FOUND! [ hunter2hunter2 ]\n") == ("hunter2hunter2", "found")
     assert parse_aircrack_result("Passphrase not in dictionary")[1] == "not_in_wordlist"
     assert parse_aircrack_result("No valid WPA handshakes found")[1] == "no_handshake"
+
+
+def test_scan_merge_preserves_devices_during_partial_rewrite():
+    from wifi_hacker.inspect_handshake import ScanSnapshot, AccessPoint
+    snap = parse_airodump_csv((FIXTURES / "scan.csv").read_text())
+    snap.merge(ScanSnapshot())
+    assert len(snap.access_points) == 4
+    updated = AccessPoint(bssid="AA:BB:CC:11:22:33", channel=11, essid="HomeNet")
+    snap.merge(ScanSnapshot(access_points=[updated]))
+    assert len(snap.access_points) == 4
+    assert snap.find_ap(ssid="HomeNet").channel == 11
