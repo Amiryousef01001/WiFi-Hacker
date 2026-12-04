@@ -167,6 +167,10 @@ class Session:
         self.log("hardware", f"{chosen.name} driver={chosen.driver or '?'} "
                              f"monitor={_yn(chosen.caps.monitor)} "
                              f"injection={_yn(chosen.caps.injection)}")
+        if chosen.caps.injection is None and self.cfg.deauth == "auto":
+            self.cfg.deauth = "never"
+            ui.warn("injection is unverified; defaulting to passive capture. "
+                    "Use --deauth always only for an explicitly authorized active test.")
         if chosen.caps.injection is False and self.cfg.deauth != "never":
             self.cfg.deauth = "never"
             ui.info("deauth set to 'never' because this driver cannot inject")
@@ -447,6 +451,9 @@ class Session:
         self._procs.remove(capture_proc)
 
         self.pcap_file = self._latest_capture()
+        # Inspect again after termination flushes the capture writer.
+        if self.pcap_file:
+            self.handshake = detect_handshake(self.runner, self.pcap_file, self.target.bssid)
         if self.handshake.complete:
             ui.ok("4-way handshake captured")
         else:

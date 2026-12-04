@@ -43,7 +43,7 @@ _PHY_RE = re.compile(r"phy#(\d+)")
 class DriverProfile:
     verdict: str          # "excellent" | "good" | "monitor-only" | "unreliable" | "unsupported"
     monitor: bool
-    injection: bool
+    injection: bool | None
     note: str = ""
 
 
@@ -64,10 +64,10 @@ DRIVER_PROFILES: list[tuple[str, DriverProfile]] = [
                              "aircrack-ng morrownr/88XXau driver — monitor + injection")),
     ("rtl8xxxu", DriverProfile("monitor-only", True, False,
                                "mainline rtl8xxxu: monitor works, injection is unreliable")),
-    ("iwlwifi", DriverProfile("monitor-only", True, False,
-                              "Intel: monitor mode is fine, deauth injection is blocked by firmware. "
-                              "Use passive capture or PMKID hunting instead")),
-    ("iwlmvm", DriverProfile("monitor-only", True, False, "Intel MVM — same as iwlwifi")),
+    ("iwlwifi", DriverProfile("unreliable", True, None,
+                              "Intel: monitor supported; injection depends on firmware/kernel. "
+                              "Sending frames alone does not prove reception or disconnection.")),
+    ("iwlmvm", DriverProfile("unreliable", True, None, "Intel MVM: injection unverified; firmware/kernel dependent")),
     ("rtw88", DriverProfile("monitor-only", True, True,
                             "rtw88 (out-of-tree): monitor yes, injection only on some chips")),
     ("rtw89", DriverProfile("monitor-only", True, False, "rtw89 — monitor only")),

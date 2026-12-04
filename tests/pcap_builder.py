@@ -25,23 +25,23 @@ def eapol_key(message: int, pmkid: bytes | None = None) -> bytes:
     key_data = b""
     if pmkid:
         key_data = PMKID_KDE + pmkid
-    body = struct.pack("<BH", 2, key_info)           # descriptor type, key info
-    body += struct.pack("<H", 16)                    # key length
+    body = struct.pack(">BH", 2, key_info)           # descriptor type, key info
+    body += struct.pack(">H", 16)                    # key length
     body += b"\x00" * 8                              # replay counter
     body += bytes(range(32))                         # nonce
     body += b"\x00" * 16                             # IV
     body += b"\x00" * 8                              # RSC
     body += b"\x00" * 8                              # ID
     body += b"\x00" * 16                             # MIC
-    body += struct.pack("<H", len(key_data))         # key data length
+    body += struct.pack(">H", len(key_data))         # key data length
     body += key_data
-    return struct.pack("<BBH", 2, 3, len(body)) + body
+    return struct.pack(">BBH", 2, 3, len(body)) + body
 
 
 def _dot11(addr1: str, addr2: str, addr3: str) -> bytes:
     # frame control: data frame, ToDS=0 FromDS=0, protected=0
     return struct.pack("<HH", 0x0008, 0x0000) + _mac(addr1) + _mac(addr2) + _mac(addr3) \
-        + struct.pack("<H", 0x0010) + b"\x00" * 8
+        + struct.pack("<H", 0x0010)
 
 
 def _llc_snap() -> bytes:

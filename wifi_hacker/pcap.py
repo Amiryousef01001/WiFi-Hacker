@@ -2,14 +2,15 @@
 
 Primary check: parse the capture with scapy and count EAPOL key frames per
 BSSID → client pair.  A usable 4-way handshake needs at least the AP's message
-1 and the client's message 2 (or messages 2 and 3).  Fallback when scapy is not
-installed: ask ``aircrack-ng`` whether the capture contains a handshake.
+1 and the client's message 2 (or messages 2 and 3).  Fallbacks: a built-in
+raw-byte pcap reader (no scapy needed), then ``hcxpcapngtool`` as an
+external second opinion.
 
 EAPOL-Key layout (IEEE 802.11i), offsets from the start of the EAPOL frame:
 
     0  version (1)   1  type (1)   2  length (2, big endian)
     4  descriptor type (1)
-    5  key information (2, little endian)
+    5  key information (2, big endian)
     7  key length (2)   9  replay counter (8)   17 nonce (32)
     49 IV (16)   65 RSC (8)   73 ID (8)   81 MIC (16)   97 key data length (2)
 
@@ -68,7 +69,9 @@ def message_number(raw: bytes) -> int | None:
     """Return 1..4 for an EAPOL-Key frame, or None if it is not a 4-way message."""
     if len(raw) < 7 or raw[1] != 0x03:
         return None
-    key_info = struct.unpack("<H", raw[5:7])[0]
+    # EAPOL-Key multi-octet fields are network byte order (big endian): a real
+    # message-1 key_info 0x008A is on the wire as the bytes 00 8a.
+    key_info = struct.unpack(">H", raw[5:7])[0]
     ack = bool(key_info & KEY_ACK)
     mic = bool(key_info & KEY_MIC)
     enc = bool(key_info & KEY_ENCRYPTED)
@@ -95,8 +98,6 @@ def inspect_bytes(frames: list[tuple[str, str, bytes]], bssid: str | None = None
     pmkid = False
     for addr1, addr2, raw in frames:
         msg = message_number(raw)
-        if has_pmkid(raw):
-            pmkid = True
         if msg is None:
             continue
         # The AP is whichever of the two addresses matches the target BSSID.
@@ -110,6 +111,8 @@ def inspect_bytes(frames: list[tuple[str, str, bytes]], bssid: str | None = None
                 continue
         else:
             ap_addr, client = addr2, addr1
+        if has_pmkid(raw):
+            pmkid = True
         entry = per_client.setdefault(_norm(client), {
             "client": client, "messages": set(), "frames": 0})
         entry["frames"] += 1
@@ -203,7 +206,7 @@ def extract_eapol(pkt) -> bytes | None:
 _PCAP_MAGICS = {
     b"\xd4\xc3\xb2\xa1": "<",   # little endian
     b"\xa1\xb2\xc3\xd4": ">",   # big endian
-    b"\x4d\x3c\xb2\xa1": "<",   # pcapng (not supported, detected only)
+    b"\x4d\x3c\xb2\xa1": "<",   # nanosecond-resolution classic pcap
     b"\xa1\xb2\x3c\x4d": ">",
 }
 
@@ -216,7 +219,8 @@ def read_eapol_frames(path: str) -> list[tuple[str, str, bytes]]:
     """
     frames: list[tuple[str, str, bytes]] = []
     try:
-        blob = open(path, "rb").read()
+        with open(path, "rb") as fh:
+            blob = fh.read()
     except OSError:
         return frames
     if len(blob) < 24:
@@ -225,6 +229,8 @@ def read_eapol_frames(path: str) -> list[tuple[str, str, bytes]]:
     if not endian:
         return frames
     linktype = struct.unpack(endian + "I", blob[20:24])[0]
+    if linktype not in (1, 105, 127):
+        return frames
     offset = 24
     while offset + 16 <= len(blob):
         incl_len = struct.unpack(endian + "I", blob[offset + 8:offset + 12])[0]
@@ -244,6 +250,8 @@ def read_eapol_frames(path: str) -> list[tuple[str, str, bytes]]:
             if len(frame) < 8:
                 continue
             rt_len = struct.unpack("<H", frame[2:4])[0]
+            if rt_len < 8 or rt_len > len(frame):
+                continue
             frame = frame[rt_len:]
         if len(frame) < 24:
             continue
@@ -257,6 +265,8 @@ def read_eapol_frames(path: str) -> list[tuple[str, str, bytes]]:
         header_len = 24 + (6 if (to_ds and from_ds) else 0)
         if subtype & 0x8:  # QoS data subtypes carry a 2-byte QoS control field
             header_len += 2
+            if fc & 0x8000:  # Order bit: HT control follows QoS control
+                header_len += 4
         if len(frame) < header_len + 8:
             continue
         addr1 = ":".join(f"{x:02x}" for x in frame[4:10])
@@ -268,35 +278,58 @@ def read_eapol_frames(path: str) -> list[tuple[str, str, bytes]]:
     return frames
 
 
-def aircrack_has_handshake(runner: CommandRunner, path: str, bssid: str | None = None) -> bool:
-    """Fallback check using aircrack-ng itself (no scapy needed)."""
-    argv = ["aircrack-ng"]
-    if bssid:
-        argv += ["-b", bssid]
-    argv.append(path)
-    res = runner.run(argv, quiet=True, timeout=120)
-    out = (res.stdout or "") + (res.stderr or "")
-    return "handshake" in out.lower() and "no valid" not in out.lower()
+def hcx_has_handshake(runner: CommandRunner, path: str, bssid: str | None = None) -> bool:
+    """Check for a target-matched WPA*02 EAPOL record exported by hcxtools.
+
+    PMKID-only records must not be labelled a four-way handshake.
+    """
+    if not runner.exists("hcxpcapngtool"):
+        return False
+    import tempfile
+    fd, out = tempfile.mkstemp(suffix=".hc22000")
+    os.close(fd)
+    try:
+        res = runner.run(["hcxpcapngtool", "-i", path, "-o", out],
+                         quiet=True, timeout=120)
+        if not res.ok:
+            return False
+        with open(out, encoding="ascii", errors="replace") as fh:
+            for line in fh:
+                fields = line.strip().split("*")
+                # WPA*02 is EAPOL; WPA*01 is PMKID, not a four-way handshake.
+                if (len(fields) >= 9 and fields[:2] == ["WPA", "02"]
+                        and (not bssid or fields[3].lower() == _norm(bssid))):
+                    return True
+        return False
+    finally:
+        try:
+            os.unlink(out)
+        except OSError:
+            pass
 
 
 def detect(runner: CommandRunner, path: str, bssid: str | None = None) -> HandshakeReport:
     report = inspect_pcap(path, bssid)
     if report.method == "missing-file":
         return report
-    if report.method == "scapy-missing":
-        frames = read_eapol_frames(path)
-        if frames:
-            report = inspect_bytes(frames, bssid)
-            report.method = "builtin-parser"
-            return report
-        ok = aircrack_has_handshake(runner, path, bssid)
-        return HandshakeReport(bssid=bssid or "", complete=ok, method="aircrack-ng")
     if report.complete or report.pmkid:
         return report
-    # scapy found no full pair — trust aircrack-ng as a second opinion
-    if aircrack_has_handshake(runner, path, bssid):
+    # scapy found no complete handshake — try the raw-byte reader, which does
+    # not depend on scapy's 802.11/EAPOL dissection or re-serialisation.
+    frames = read_eapol_frames(path)
+    if frames:
+        alt = inspect_bytes(frames, bssid)
+        if alt.complete or alt.pmkid:
+            alt.method = "builtin-parser"
+            return alt
+        if alt.eapol_frames > report.eapol_frames:
+            alt.method = "builtin-parser"
+            report = alt
+    # External check as a safety net (only when EAPOL traffic was
+    # actually seen, so we do not spawn a process on every poll of an empty file).
+    if report.eapol_frames and hcx_has_handshake(runner, path, bssid):
         report.complete = True
-        report.method = f"{report.method}+aircrack-ng"
+        report.method = f"{report.method}+hcxpcapngtool"
     return report
 
 
@@ -306,7 +339,7 @@ def to_hc22000(runner: CommandRunner, pcap: str, out_dir: str) -> str | None:
         return None
     base = os.path.splitext(os.path.basename(pcap))[0]
     out = os.path.join(out_dir, base + ".hc22000")
-    res = runner.run(["hcxpcapngtool", "-o", out, pcap], quiet=True, timeout=180)
+    res = runner.run(["hcxpcapngtool", "-o", out, "-i", pcap], quiet=True, timeout=180)
     if res.ok and os.path.exists(out) and os.path.getsize(out) > 0:
         return out
     return None

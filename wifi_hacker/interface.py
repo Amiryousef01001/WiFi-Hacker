@@ -68,7 +68,7 @@ def enable_monitor(runner: CommandRunner, iface: WirelessInterface,
         iface.monitor_mode = True
         ui.warn(f"dry-run: pretending {iface.name} is in monitor mode")
         return iface
-    existing = _find_monitor(runner)
+    existing = _find_monitor(runner, iface.phy)
     if existing:
         ui.info(f"reusing existing monitor interface {ui.cyan(existing)}")
         iface.monitor_name = existing
@@ -78,7 +78,7 @@ def enable_monitor(runner: CommandRunner, iface: WirelessInterface,
     if not runner.exists("iw"):
         raise SystemExit(ui.red("✖ iw is required for monitor mode"))
 
-    driver = driver_of(runner, iface.name)
+    driver = iface.driver or driver_of(runner, iface.name)
     iface.driver = driver
     ui.info(f"preparing {iface.name} (driver={driver or 'unknown'})")
 
@@ -98,7 +98,7 @@ def enable_monitor(runner: CommandRunner, iface: WirelessInterface,
         else:
             runner.run(["ip", "link", "set", iface.name, "up"], sudo=True, quiet=True, timeout=20)
 
-    monitor = _find_monitor(runner)
+    monitor = _find_monitor(runner, iface.phy)
     if not monitor:
         raise RuntimeError("monitor mode did not produce a monitor interface")
     iface.monitor_name = monitor
@@ -107,11 +107,19 @@ def enable_monitor(runner: CommandRunner, iface: WirelessInterface,
     return iface
 
 
-def _find_monitor(runner: CommandRunner) -> str:
+def _find_monitor(runner: CommandRunner, phy: str = "") -> str:
     res = runner.run(["iw", "dev"], quiet=True, timeout=15)
     if not res.ok:
         return ""
-    names = re.findall(r"Interface\s+(\S+)", res.stdout)
+    names = []
+    current_phy = ""
+    for line in res.stdout.splitlines():
+        match = _PHY_RE.search(line)
+        if match:
+            current_phy = "phy" + match.group(1)
+        match = re.search(r"Interface\s+(\S+)", line)
+        if match and (not phy or current_phy == phy):
+            names.append(match.group(1))
     for name in names:
         info = runner.run(["iw", "dev", name, "info"], quiet=True, timeout=10)
         if re.search(r"type\s+monitor", info.stdout or ""):
@@ -124,7 +132,7 @@ def _airmon_start(runner: CommandRunner, iface: WirelessInterface) -> bool:
     if not res.ok:
         return False
     time.sleep(1.5)
-    return bool(_find_monitor(runner))
+    return bool(_find_monitor(runner, iface.phy))
 
 
 def disable_monitor(runner: CommandRunner, monitor: str, original: str = "") -> None:

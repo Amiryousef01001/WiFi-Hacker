@@ -10,11 +10,11 @@ def test_known_good_drivers_are_green():
         assert prof.monitor and prof.injection
 
 
-def test_intel_is_monitor_only():
+def test_intel_injection_is_unverified():
     prof = adapters.profile_for("iwlwifi")
-    assert prof.verdict == "monitor-only"
+    assert prof.verdict == "unreliable"
     assert prof.monitor is True
-    assert prof.injection is False
+    assert prof.injection is None
 
 
 def test_broadcom_sta_is_unsupported():

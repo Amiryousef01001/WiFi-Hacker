@@ -129,6 +129,9 @@ def prompt_for_wordlist(*, default: str | None = None) -> str:
         if raw.lower() in {"gen", "generate", "auto", "0"}:
             ui.info("a targeted wordlist will be generated from the target SSID")
             return "__generate__"
+        # File managers often paste a single shell-quoted path.
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
+            raw = raw[1:-1]
         raw = os.path.expanduser(raw)
         ok, msg, count = validate(raw)
         if ok:

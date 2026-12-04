@@ -221,3 +221,32 @@ See [`docs/architecture.md`](docs/architecture.md) for the module map and
 ## License
 
 MIT — for education and authorized testing only.
+
+### Real-hardware troubleshooting (Intel / CachyOS)
+
+- Intel `iwlwifi` / `iwlmvm` injection is **unverified**, not categorically
+  impossible. Firmware and kernel matter. Automatic mode defaults to passive
+  capture for these adapters; explicit authorized active testing remains an
+  operator decision. `Sending DeAuth` indicates transmission attempts, not
+  receiver acknowledgement or a successful client disconnection (PMF may
+  prevent this).
+- Direct `iw` monitor mode may keep the name `wlan0`; `airmon-ng` may create
+  `wlan0mon` instead. Use the actual monitor interface shown by `iw dev` and by
+  the program, not a guessed name. Monitor reuse is restricted to the selected
+  PHY so a second adapter is not accidentally used.
+- A targeted capture must use the AP's advertised channel. Selecting channel 6
+  for a channel-11 AP can produce an empty capture. The app already passes the
+  selected target's channel; an explicit `--channel` override must be correct.
+- A passive window can end without a usable handshake; a later capture can
+  succeed because a client reconnects later. A terminal screenshot alone cannot
+  establish that both captures contain the same packets.
+- EAPOL key information is parsed in network byte order. Regression fixtures
+  now use standard big-endian EAPOL fields and a standard 24-byte data header.
+  Detection retries the raw reader and target-filtered hcxtools EAPOL output;
+  the capture is checked again after the writer exits and flushes its file.
+- Airodump's `WPA handshake` banner does **not** establish that a WPA3-SAE
+  connection is susceptible to an offline WPA2 dictionary audit. A four-way
+  exchange also occurs with SAE-derived keys; only a WPA2-PSK exchange in a
+  transition network is relevant to this tool's dictionary-audit workflow.
+- Paths pasted with one matching pair of single or double quotes are accepted
+  by the wordlist prompt, including paths containing spaces.
